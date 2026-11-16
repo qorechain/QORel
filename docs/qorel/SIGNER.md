@@ -43,8 +43,12 @@ another algorithm); nothing else in the relayer changes.
   v1 omits the domain tag and chain id.
 - `qorechain-vladi` and `qorechain-diana` verify v1 until the `v3.2.0` (or
   testnet `v3.1.98`) upgrade is applied and v2 after; both have applied it.
-  The relayer reads `cosmos.upgrade.v1beta1` applied plans into a
-  `VersionCell`; until then it refuses to sign for those chains. Other chain
+  The relayer reads the chain's `pqc-sign-bytes-v2` protocol feature switch
+  (`qorechain.pqc.v1.Query/ProtocolFeatures`, v3.2.7+) into a `VersionCell`,
+  and falls back to the `cosmos.upgrade.v1beta1` applied plans on older
+  nodes; until it has a version it refuses to sign for those chains. The
+  switch also holds on a chain started from exported state, where the
+  upgrade record is empty. Other chain
   ids verify v2 from genesis.
 - The signature travels as `/qorechain.pqc.v1.PQCHybridSignature
   {algorithm_id = 1, pqc_signature (4627 bytes), pqc_public_key (optional)}`,

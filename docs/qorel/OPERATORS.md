@@ -34,9 +34,11 @@ dynamic_gas_price = { enabled = true, multiplier = 1.5, max = 10.0, backend = 'c
 - `signing = 'qorechain-hybrid'` adds the ML-DSA-87 (FIPS 204) signature to
   every transaction QORel sends to this chain. Omit it (or `'standard'`) for
   every other chain.
-- `pqc.sign_bytes = 'auto'` reads the chain's upgrade record to pick the
-  signed-message form and re-reads it every minute and after any refusal;
-  keep it on `auto`.
+- `pqc.sign_bytes = 'auto'` reads the chain's `pqc-sign-bytes-v2` feature
+  switch (or, on nodes older than v3.2.7, its upgrade record) to pick the
+  signed-message form, and re-reads it every minute and after any refusal.
+  Keep it on `auto`; `'v2'` pins the form, for example on a test chain
+  started from exported state.
 - `pqc.sign_mode`: `hedged` (randomized, default) or `deterministic`; the
   chain accepts both.
 - Static `extension_options` cannot be combined with hybrid signing (the

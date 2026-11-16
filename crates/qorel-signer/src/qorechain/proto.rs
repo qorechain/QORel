@@ -1,7 +1,7 @@
 //! The QoreChain and Cosmos SDK protobuf messages the relayer needs around
-//! hybrid signing: key registration, the PQC account query, the upgrade
-//! record query that decides the sign-bytes version, and the EVM fee market's
-//! base fee. Plain prost structs, so the crate stays free of generated code.
+//! hybrid signing: key registration, the PQC account query, the protocol
+//! feature and upgrade record queries that decide the sign-bytes version, and
+//! the EVM fee market's base fee. Plain prost structs, so the crate stays free of generated code.
 
 use prost::Message;
 
@@ -13,6 +13,10 @@ pub const QUERY_PQC_ACCOUNT_PATH: &str = "/qorechain.pqc.v1.Query/Account";
 pub const QUERY_APPLIED_PLAN_PATH: &str = "/cosmos.upgrade.v1beta1.Query/AppliedPlan";
 /// gRPC path of the EVM fee market base fee query.
 pub const QUERY_EVM_BASE_FEE_PATH: &str = "/cosmos.evm.feemarket.v1.Query/BaseFee";
+/// gRPC path of the protocol feature switches query (v3.2.7+).
+pub const QUERY_PROTOCOL_FEATURES_PATH: &str = "/qorechain.pqc.v1.Query/ProtocolFeatures";
+/// The protocol feature that switches the hybrid sign bytes to v2.
+pub const FEATURE_PQC_SIGN_BYTES_V2: &str = "pqc-sign-bytes-v2";
 
 /// `qorechain.pqc.v1.MsgRegisterPQCKeyV2`.
 #[derive(Clone, PartialEq, Message)]
@@ -89,6 +93,49 @@ pub struct QueryAppliedPlanResponse {
     pub height: i64,
 }
 
+/// `qorechain.pqc.v1.QueryProtocolFeaturesRequest`.
+#[derive(Clone, PartialEq, Message)]
+pub struct QueryProtocolFeaturesRequest {}
+
+/// `qorechain.pqc.v1.ProtocolFeatureStatus`.
+#[derive(Clone, PartialEq, Message)]
+pub struct ProtocolFeatureStatus {
+    /// Feature name.
+    #[prost(string, tag = "1")]
+    pub name: String,
+    /// Whether the switch is on at the current height.
+    #[prost(bool, tag = "2")]
+    pub enabled: bool,
+    /// False for an enabled feature the node's binary does not know.
+    #[prost(bool, tag = "3")]
+    pub known: bool,
+    /// True for a feature carried by the binary but not enabled by any release.
+    #[prost(bool, tag = "4")]
+    pub staged: bool,
+}
+
+/// `qorechain.pqc.v1.QueryProtocolFeaturesResponse`.
+#[derive(Clone, PartialEq, Message)]
+pub struct QueryProtocolFeaturesResponse {
+    /// Every feature the node knows, then any enabled one it does not.
+    #[prost(message, repeated, tag = "1")]
+    pub features: Vec<ProtocolFeatureStatus>,
+    /// Height the answer was computed at.
+    #[prost(int64, tag = "2")]
+    pub height: i64,
+}
+
+impl QueryProtocolFeaturesResponse {
+    /// Whether the chain has turned `name` on, or `None` when it does not
+    /// list the feature at all.
+    pub fn enabled(&self, name: &str) -> Option<bool> {
+        self.features
+            .iter()
+            .find(|f| f.name == name)
+            .map(|f| f.enabled)
+    }
+}
+
 /// `cosmos.evm.feemarket.v1.QueryBaseFeeResponse`.
 #[derive(Clone, PartialEq, Message)]
 pub struct QueryEvmBaseFeeResponse {
@@ -130,6 +177,35 @@ mod tests {
         assert_eq!(parse_legacy_dec(""), None);
         assert_eq!(parse_legacy_dec("abc"), None);
         assert_eq!(parse_legacy_dec("-1"), None);
+    }
+
+    #[test]
+    fn protocol_features_lookup() {
+        let resp = QueryProtocolFeaturesResponse {
+            features: vec![
+                ProtocolFeatureStatus {
+                    name: "evm-locked-balance-scaling".into(),
+                    enabled: true,
+                    known: true,
+                    staged: false,
+                },
+                ProtocolFeatureStatus {
+                    name: FEATURE_PQC_SIGN_BYTES_V2.into(),
+                    enabled: true,
+                    known: true,
+                    staged: false,
+                },
+            ],
+            height: 4_225_322,
+        };
+        let decoded =
+            QueryProtocolFeaturesResponse::decode(resp.encode_to_vec().as_slice()).unwrap();
+        assert_eq!(decoded.enabled(FEATURE_PQC_SIGN_BYTES_V2), Some(true));
+        assert_eq!(decoded.enabled("no-such-feature"), None);
+        assert_eq!(
+            QueryProtocolFeaturesResponse::default().enabled(FEATURE_PQC_SIGN_BYTES_V2),
+            None
+        );
     }
 
     #[test]

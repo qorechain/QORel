@@ -3,7 +3,8 @@
 //! The chain runtime owns one [`PqcRuntime`]. It loads the relayer key's
 //! ML-DSA-87 seed, installs the co-signer in the [`TxConfig`] used by every
 //! transaction (simulation, batch sizing and broadcast alike), keeps the
-//! sign-bytes version read from the chain's upgrade record fresh, and checks
+//! sign-bytes version read from the chain (its feature switch, else its upgrade
+//! record) fresh, and checks
 //! before any transaction is sent that the key is registered on chain and is
 //! the one the relayer holds. Every failure refuses to send: no fee is spent
 //! on a transaction the chain would refuse.
@@ -17,7 +18,9 @@ use prost::Message;
 use qorel_signer::mldsa87::{MlDsa87Signer, PqSignMode};
 use qorel_signer::qorechain::proto::{
     QueryAppliedPlanRequest, QueryAppliedPlanResponse, QueryPqcAccountRequest,
-    QueryPqcAccountResponse, QUERY_APPLIED_PLAN_PATH, QUERY_PQC_ACCOUNT_PATH,
+    QueryPqcAccountResponse, QueryProtocolFeaturesRequest, QueryProtocolFeaturesResponse,
+    FEATURE_PQC_SIGN_BYTES_V2, QUERY_APPLIED_PLAN_PATH, QUERY_PQC_ACCOUNT_PATH,
+    QUERY_PROTOCOL_FEATURES_PATH,
 };
 use qorel_signer::qorechain::{
     is_legacy_sign_bytes_chain, version_for, QoreChainFramer, SignBytesVersion, VersionCell,
@@ -258,13 +261,50 @@ pub async fn query_applied_plan_height(rpc: &HttpClient, name: &str) -> Result<i
     Ok(resp.height)
 }
 
-/// The hybrid sign-bytes version `chain_id` verifies, from its upgrade record.
+/// The chain's protocol feature switches (v3.2.7+).
+pub async fn query_protocol_features(
+    rpc: &HttpClient,
+) -> Result<QueryProtocolFeaturesResponse, Error> {
+    let req = QueryProtocolFeaturesRequest {};
+    let value = abci_query_raw(rpc, QUERY_PROTOCOL_FEATURES_PATH, req.encode_to_vec()).await?;
+    QueryProtocolFeaturesResponse::decode(value.as_slice()).map_err(|e| {
+        Error::protobuf_decode("qorechain.pqc.v1.QueryProtocolFeaturesResponse".into(), e)
+    })
+}
+
+/// The sign-bytes version a protocol features answer decides, or `None` when
+/// the chain does not list the switch.
+fn version_from_features(features: &QueryProtocolFeaturesResponse) -> Option<SignBytesVersion> {
+    features.enabled(FEATURE_PQC_SIGN_BYTES_V2).map(|on| {
+        if on {
+            SignBytesVersion::V2
+        } else {
+            SignBytesVersion::V1
+        }
+    })
+}
+
+/// The hybrid sign-bytes version `chain_id` verifies: from its
+/// `pqc-sign-bytes-v2` protocol feature switch when the chain reports one,
+/// otherwise from its upgrade record. The switch also holds on a chain started
+/// from exported state, where the upgrade record is empty.
 pub async fn resolve_sign_bytes_version(
     rpc: &HttpClient,
     chain_id: &ChainId,
 ) -> Result<SignBytesVersion, Error> {
     if !is_legacy_sign_bytes_chain(chain_id.as_str()) {
         return Ok(SignBytesVersion::V2);
+    }
+    match query_protocol_features(rpc).await {
+        Ok(features) => {
+            if let Some(version) = version_from_features(&features) {
+                return Ok(version);
+            }
+        }
+        // Chains before v3.2.7 have no such query: use the upgrade record.
+        Err(e) => tracing::debug!(
+            "{chain_id}: protocol features unavailable ({e}), reading the upgrade record"
+        ),
     }
     let mut best = 0;
     for name in SIGN_BYTES_V2_UPGRADES {
@@ -355,6 +395,47 @@ mod tests {
             err.to_string().contains("different post-quantum key"),
             "{err}"
         );
+    }
+
+    #[test]
+    fn sign_bytes_follow_the_feature_switch() {
+        use qorel_signer::qorechain::proto::ProtocolFeatureStatus;
+
+        let with = |enabled| QueryProtocolFeaturesResponse {
+            features: vec![ProtocolFeatureStatus {
+                name: FEATURE_PQC_SIGN_BYTES_V2.into(),
+                enabled,
+                known: true,
+                staged: false,
+            }],
+            height: 1,
+        };
+        assert_eq!(
+            version_from_features(&with(true)),
+            Some(SignBytesVersion::V2)
+        );
+        assert_eq!(
+            version_from_features(&with(false)),
+            Some(SignBytesVersion::V1)
+        );
+        assert_eq!(
+            version_from_features(&QueryProtocolFeaturesResponse::default()),
+            None
+        );
+    }
+
+    /// Reads the switch from a live node:
+    /// `QOREL_LIVE_RPC=https://rpc.qore.host cargo test -p ibc-relayer -- --ignored live_feature_switch`
+    #[tokio::test]
+    #[ignore]
+    async fn live_feature_switch_reads_v2() {
+        let url = std::env::var("QOREL_LIVE_RPC").expect("QOREL_LIVE_RPC");
+        let rpc = HttpClient::builder(url.as_str().try_into().unwrap())
+            .user_agent("qorel-test".to_string())
+            .build()
+            .unwrap();
+        let features = query_protocol_features(&rpc).await.unwrap();
+        assert_eq!(version_from_features(&features), Some(SignBytesVersion::V2));
     }
 
     #[test]

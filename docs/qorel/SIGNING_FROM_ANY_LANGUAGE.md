@@ -7,7 +7,7 @@ QORel signs in Rust with the `qorel-signer` crate. Other relayers, bots and tool
 QoreChain accepts a transaction only if it carries both signatures:
 
 - **The classical secp256k1 signature**, in the usual `SIGN_MODE_DIRECT` form. It covers the final body, extension included.
-- **An ML-DSA-87 (FIPS 204) signature** in a non-critical extension option of type `/qorechain.pqc.v1.PQCHybridSignature`: `{algorithm_id = 1, pqc_signature, pqc_public_key (optional)}`. It must be the only critical extension option.
+- **An ML-DSA-87 (FIPS 204) signature** in an extension option (`TxBody.extension_options`) of type `/qorechain.pqc.v1.PQCHybridSignature`: `{algorithm_id = 1, pqc_signature, pqc_public_key (optional)}`. It must be the only critical extension option.
 
 The ML-DSA signature covers the sign bytes (version 2, current on all networks):
 

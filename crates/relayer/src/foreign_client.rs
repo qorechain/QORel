@@ -1665,14 +1665,19 @@ impl<DstChain: ChainHandle, SrcChain: ChainHandle> ForeignClient<DstChain, SrcCh
                 break;
             }
 
-            // No header in events, cannot run misbehavior.
-            // May happen on chains running older SDKs (e.g., Akash)
+            // No header in the event nor in the transaction that emitted it (for
+            // example a chain on an older SDK, or a message this relayer cannot
+            // unwrap). This update cannot be checked; skip it and keep checking
+            // the next ones instead of disabling misbehaviour detection.
             if update_event.header.is_none() {
-                return Err(ForeignClientError::misbehaviour_exit(format!(
-                    "could not extract header from update client event {:?} emitted by chain {}",
-                    update_event,
-                    self.dst_chain.id()
-                )));
+                warn!(
+                    client = %update_event.client_id(),
+                    consensus_height = %update_event.consensus_height(),
+                    chain = %self.dst_chain.id(),
+                    "could not extract the header of this client update; skipping its misbehaviour check"
+                );
+                update = None;
+                continue;
             }
 
             // Check for misbehaviour according to the specific source chain type.
@@ -1940,12 +1945,14 @@ fn misbehaviour_result_for_error(
             MisbehaviourResults::CannotExecute
         }
 
-        // FIXME: This is fishy
+        // An error while checking one update (a query that failed, a header that
+        // did not verify) does not end misbehaviour detection for the client: the
+        // worker keeps running and checks the next updates.
         e if update_event.is_some() => {
             error!("encountered unexpected error while checking misbehaviour: {e}");
             debug!("update event: {}", update_event.unwrap());
 
-            MisbehaviourResults::CannotExecute
+            MisbehaviourResults::VerificationError
         }
 
         // FIXME: This is fishy
@@ -1983,4 +1990,46 @@ pub fn fetch_ccv_consumer_id(
     })?;
 
     Ok(consumer_id)
+}
+
+#[cfg(test)]
+mod misbehaviour_result_tests {
+    use super::*;
+    use ibc_relayer_types::core::ics02_client::events::Attributes;
+
+    fn update() -> UpdateClient {
+        UpdateClient {
+            common: Attributes::default(),
+            header: None,
+        }
+    }
+
+    #[test]
+    fn an_error_on_one_update_does_not_stop_the_checks() {
+        let e = ForeignClientError::misbehaviour_desc("query failed".into());
+        let u = update();
+        assert!(matches!(
+            misbehaviour_result_for_error(&e, Some(&u)),
+            MisbehaviourResults::VerificationError
+        ));
+        assert!(matches!(
+            misbehaviour_result_for_error(&e, None),
+            MisbehaviourResults::ValidClient
+        ));
+    }
+
+    #[test]
+    fn a_frozen_client_stops_the_checks() {
+        let e = ForeignClientError::expired_or_frozen(
+            ExpiredOrFrozen::Frozen,
+            ClientId::default(),
+            ChainId::from_string("qorechain-test"),
+            "frozen".into(),
+        );
+        let u = update();
+        assert!(matches!(
+            misbehaviour_result_for_error(&e, Some(&u)),
+            MisbehaviourResults::CannotExecute
+        ));
+    }
 }

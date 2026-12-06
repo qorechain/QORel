@@ -104,6 +104,11 @@ the registration before the next transaction.
 - ibc-go v10 no longer puts the header in `update_client` events. QORel reads
   it from the `MsgUpdateClient` transaction instead, so misbehaviour
   detection keeps working (stock Hermes 1.13 disables it on these chains).
+  The message is also found inside an authz `MsgExec`, a group proposal
+  executed at once, or an accounts `MsgExecute` / `MsgExecuteBundle`, up to 4
+  wrapping levels. An update whose header cannot be read, or whose check
+  fails, is logged and skipped: the misbehaviour worker keeps watching the
+  client.
 
 ## Rate-limited endpoints
 

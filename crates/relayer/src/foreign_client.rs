@@ -1896,34 +1896,7 @@ impl<DstChain: ChainHandle, SrcChain: ChainHandle> ForeignClient<DstChain, SrcCh
                 }
             }
 
-            Err(e) => match e.detail() {
-                ForeignClientErrorDetail::MisbehaviourExit(s) => {
-                    error!("misbehaviour checking is being disabled, reason: {s}");
-
-                    MisbehaviourResults::CannotExecute
-                }
-
-                ForeignClientErrorDetail::ExpiredOrFrozen(_) => {
-                    error!("cannot check misbehavior on frozen or expired client");
-
-                    MisbehaviourResults::CannotExecute
-                }
-
-                // FIXME: This is fishy
-                e if update_event.is_some() => {
-                    error!("encountered unexpected error while checking misbehaviour: {e}");
-                    debug!("update event: {}", update_event.unwrap());
-
-                    MisbehaviourResults::CannotExecute
-                }
-
-                // FIXME: This is fishy
-                _ => {
-                    warn!("misbehaviour checking result: {e}");
-
-                    MisbehaviourResults::ValidClient
-                }
-            },
+            Err(e) => misbehaviour_result_for_error(&e, update_event.as_ref()),
         }
     }
 
@@ -1946,6 +1919,42 @@ pub enum MisbehaviourResults {
     EvidenceSubmitted(Vec<IbcEvent>),
     ValidClient,
     VerificationError,
+}
+
+/// The outcome reported for a misbehaviour check that failed with `e`.
+/// `update_event` is the update the check was run for, if any.
+fn misbehaviour_result_for_error(
+    e: &ForeignClientError,
+    update_event: Option<&UpdateClient>,
+) -> MisbehaviourResults {
+    match e.detail() {
+        ForeignClientErrorDetail::MisbehaviourExit(s) => {
+            error!("misbehaviour checking is being disabled, reason: {s}");
+
+            MisbehaviourResults::CannotExecute
+        }
+
+        ForeignClientErrorDetail::ExpiredOrFrozen(_) => {
+            error!("cannot check misbehavior on frozen or expired client");
+
+            MisbehaviourResults::CannotExecute
+        }
+
+        // FIXME: This is fishy
+        e if update_event.is_some() => {
+            error!("encountered unexpected error while checking misbehaviour: {e}");
+            debug!("update event: {}", update_event.unwrap());
+
+            MisbehaviourResults::CannotExecute
+        }
+
+        // FIXME: This is fishy
+        _ => {
+            warn!("misbehaviour checking result: {e}");
+
+            MisbehaviourResults::ValidClient
+        }
+    }
 }
 
 pub fn extract_client_id(event: &IbcEvent) -> Result<&ClientId, ForeignClientError> {

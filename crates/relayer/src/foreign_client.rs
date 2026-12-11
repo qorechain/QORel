@@ -1945,9 +1945,10 @@ fn misbehaviour_result_for_error(
             MisbehaviourResults::CannotExecute
         }
 
-        // An error while checking one update (a query that failed, a header that
-        // did not verify) does not end misbehaviour detection for the client: the
-        // worker keeps running and checks the next updates.
+        // An error while checking one update (a query that failed, for example an RPC
+        // endpoint behind a load balancer answering from a node that lags behind, or a
+        // header that did not verify) does not end misbehaviour detection for the
+        // client: the worker keeps running and checks the next updates.
         e if update_event.is_some() => {
             error!("encountered unexpected error while checking misbehaviour: {e}");
             debug!("update event: {}", update_event.unwrap());

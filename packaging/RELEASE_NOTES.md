@@ -1,5 +1,12 @@
 QORel is an IBC relayer for QoreChain and any Cosmos SDK chain, based on Hermes 1.13.3 by Informal Systems.
 
+## What's new in 0.1.1
+
+- **Client refresh survives a failed misbehaviour check.** In 0.1.0, one failed check after a client update (for example a public RPC node that lags behind its load balancer) stopped the refresh of that client, which then expired after its trusting period. The refresh now keeps running and the next update is checked again. Operators on 0.1.0 should upgrade.
+- **Wrapped client updates.** Misbehaviour detection now reads `MsgUpdateClient` inside an authz `MsgExec`, a group proposal executed at once, or an accounts `MsgExecute` / `MsgExecuteBundle` (up to 4 levels). An update it cannot read is logged and skipped; the worker keeps watching the client.
+- **Any spelling of the recovery phrase restores the same keys.** `keys add` folds the phrase to its canonical form (lower case, single spaces, full-width characters folded), the way the QoreChain wallets and SDKs do, so the account and its post-quantum key match theirs.
+- **Dependency updates,** including openssl, rustls, rustls-webpki, h2 and tokio.
+
 ## Highlights
 
 - **Post-quantum hybrid signing for QoreChain.** With `signing = "qorechain-hybrid"`, QORel adds the ML-DSA-87 (FIPS 204) signature QoreChain verifies on every transaction. Every other chain uses the standard Hermes transaction format, byte for byte.

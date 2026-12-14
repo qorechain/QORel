@@ -33,7 +33,7 @@ Validators often relay the channels of their own chain. QORel can run on the val
 ```yaml
 services:
   qorel:
-    image: ghcr.io/qorechain/qorel:0.1.0
+    image: ghcr.io/qorechain/qorel:0.1.1
     command: ["--config", "/home/nonroot/.hermes/config.toml", "start"]
     network_mode: host          # reach the node on 127.0.0.1
     restart: unless-stopped
@@ -73,7 +73,7 @@ spec:
           secret: { secretName: qorel-relayer-mnemonic }   # key: mnemonic
       initContainers:
         - name: keys
-          image: ghcr.io/qorechain/qorel:0.1.0
+          image: ghcr.io/qorechain/qorel:0.1.1
           args: ["--config", "/config/config.toml", "keys", "add", "--chain", "qorechain-vladi",
                  "--key-name", "relayer", "--mnemonic-file", "/secret/mnemonic", "--overwrite"]
           volumeMounts:
@@ -83,7 +83,7 @@ spec:
         # repeat the init container for each chain in the config
       containers:
         - name: qorel
-          image: ghcr.io/qorechain/qorel:0.1.0
+          image: ghcr.io/qorechain/qorel:0.1.1
           args: ["--config", "/config/config.toml", "start"]
           ports: [{ containerPort: 3001, name: telemetry }]
           resources: { limits: { cpu: "1", memory: 1Gi } }

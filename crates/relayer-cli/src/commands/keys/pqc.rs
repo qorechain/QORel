@@ -193,7 +193,9 @@ impl KeysRegisterPqcCmd {
             }
             return Err(eyre!(
                 "{account} already has a different post-quantum key registered (sha256 {}); \
-                 nothing was sent",
+                 nothing was sent. Add the key from the recovery phrase that registered it \
+                 (`keys add --mnemonic-file`), or move the account to this key with \
+                 `qorechaind tx pqc rotate-key`, signed with the registered key",
                 before.registered_key_sha256.unwrap_or_default()
             ));
         }
@@ -230,12 +232,14 @@ impl KeysRegisterPqcCmd {
             .gas_config
             .gas_multiplier
             .max(REGISTRATION_GAS_MULTIPLIER);
-        ctx.rt.block_on(simple_send_tx(
-            &ctx.rpc,
-            &tx_config,
-            &ctx.key_pair,
-            vec![any],
-        ))?;
+        ctx.rt
+            .block_on(simple_send_tx(
+                &ctx.rpc,
+                &tx_config,
+                &ctx.key_pair,
+                vec![any],
+            ))
+            .map_err(|e| registration_error(&e.to_string(), with_proof))?;
 
         let after = ctx.rt.block_on(query_pqc_key_status(
             &ctx.rpc,
@@ -257,5 +261,49 @@ impl KeysRegisterPqcCmd {
             "proof_of_possession": with_proof,
             "possession_proven": after.possession_proven,
         }))
+    }
+}
+
+/// The error shown when the chain refuses a registration. A refused proof of
+/// possession (chain code 231) charges no fee and fails the same way every
+/// time, so it says what to change instead of inviting a retry.
+fn registration_error(chain_error: &str, with_proof: bool) -> eyre::Report {
+    let lower = chain_error.to_lowercase();
+    if lower.contains("proof of possession") {
+        let fix = if with_proof {
+            "the proof was made with a different key than the one registered: check that \
+             the key was added from the right recovery phrase (`keys pqc-status`), then run \
+             `keys register-pqc` once more"
+        } else {
+            "this network requires one: run `keys register-pqc` again without `--no-proof`"
+        };
+        return eyre!(
+            "the network refused the post-quantum key registration because of its proof of \
+             possession; no fee was charged and nothing was registered. Do not retry \
+             unchanged: {fix}. Chain answer: {chain_error}"
+        );
+    }
+    eyre!("the post-quantum key registration was refused: {chain_error}")
+}
+
+#[cfg(test)]
+mod registration_error_tests {
+    use super::registration_error;
+
+    #[test]
+    fn a_refused_proof_says_what_to_change() {
+        let e = registration_error("code 231: PQC proof of possession does not verify", true)
+            .to_string();
+        assert!(e.contains("no fee was charged") && e.contains("Do not retry unchanged"));
+        assert!(e.contains("recovery phrase"));
+        let e = registration_error("a proof of possession is required (no fee charged)", false)
+            .to_string();
+        assert!(e.contains("without `--no-proof`"));
+    }
+
+    #[test]
+    fn other_refusals_pass_through() {
+        let e = registration_error("insufficient fees", true).to_string();
+        assert!(e.contains("insufficient fees") && !e.contains("proof of possession"));
     }
 }

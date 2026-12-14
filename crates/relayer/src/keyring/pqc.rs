@@ -66,7 +66,7 @@ pub fn store_pqc_key_from_mnemonic(
     account: &str,
     mnemonic: &str,
 ) -> Result<StoredPqcKey, Error> {
-    let normalized = Zeroizing::new(normalize_mnemonic(mnemonic));
+    let normalized = Zeroizing::new(canonical_mnemonic(mnemonic));
     let address = canonical_qor_address(account).map_err(|e| pqc_error(chain_id, e))?;
     let seed = derive_pqc_seed(&address, &normalized).map_err(|e| pqc_error(chain_id, e))?;
     let signer = MlDsa87Signer::from_seed(&seed, PqSignMode::Hedged);
@@ -173,9 +173,19 @@ pub fn public_key_sha256(public_key: &[u8]) -> String {
     hex::encode(Sha256::digest(public_key))
 }
 
-/// Single spaces between words, as wallets hash the phrase.
-pub fn normalize_mnemonic(mnemonic: &str) -> String {
-    mnemonic.split_whitespace().collect::<Vec<_>>().join(" ")
+/// The canonical spelling of a recovery phrase, as the QoreChain wallets and
+/// SDKs hash it: Unicode NFKD (full-width letters and spaces fold to ASCII),
+/// single spaces between words, lower case. Both keys of an account are
+/// derived from it, so a phrase typed with other case or spacing gives the
+/// same account and the same post-quantum key.
+pub fn canonical_mnemonic(mnemonic: &str) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    let folded: String = mnemonic.nfkd().collect();
+    folded
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
 }
 
 fn write_private(path: &Path, contents: &[u8]) -> Result<(), Error> {
@@ -293,5 +303,30 @@ mod tests {
             .mode();
         assert_eq!(mode & 0o777, 0o600);
         let _ = fs::remove_dir_all(dir);
+    }
+
+    // Shared vector of the QoreChain SDKs (raw-spelling detection): the same
+    // phrase typed with other case and spacing must give the canonical key.
+    const VEC_ADDRESS: &str = "qor17w0adeg64ky0daxwd2ugyuneellmjgnxhkv37z";
+    const VEC_CANONICAL: &str = "test test test test test test test test test test test junk";
+    const VEC_PHRASE: &str = "  TEST test  test\ttest test test test test test test test Junk ";
+    const VEC_CANONICAL_KEY_SHA256: &str =
+        "496d22a541ab5e694f7d44b3b4bff765efdad1df463b11ffedab29aa453284cd";
+
+    fn key_sha256(phrase: &str) -> String {
+        let seed = derive_pqc_seed(VEC_ADDRESS, &canonical_mnemonic(phrase)).unwrap();
+        public_key_sha256(MlDsa87Signer::from_seed(&seed, PqSignMode::Hedged).public_key())
+    }
+
+    #[test]
+    fn any_spelling_of_the_phrase_gives_the_canonical_key() {
+        assert_eq!(canonical_mnemonic(VEC_PHRASE), VEC_CANONICAL);
+        assert_eq!(key_sha256(VEC_CANONICAL), VEC_CANONICAL_KEY_SHA256);
+        assert_eq!(key_sha256(VEC_PHRASE), VEC_CANONICAL_KEY_SHA256);
+        // Full-width letters and an ideographic space fold to the same phrase.
+        let wide = VEC_CANONICAL
+            .replacen("test", "\u{ff54}\u{ff45}\u{ff53}\u{ff54}", 1)
+            .replacen(' ', "\u{3000}", 1);
+        assert_eq!(canonical_mnemonic(&wide), VEC_CANONICAL);
     }
 }

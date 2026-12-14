@@ -19,6 +19,7 @@ all-features = true
 default   = ["flex-error/std", "flex-error/eyre_tracer"]
 
 [dependencies]
+unicode-normalization = "0.1"
 penumbra-sdk-proto       = { version = "2.0.0", features = ["box-grpc", "rpc"] }
 penumbra-sdk-wallet      = "2.0.0"
 penumbra-sdk-keys        = "2.0.0"

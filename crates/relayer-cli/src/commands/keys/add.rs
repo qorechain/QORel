@@ -278,6 +278,10 @@ pub fn restore_key(
 ) -> eyre::Result<AnySigningKeyPair> {
     let mnemonic_content =
         fs::read_to_string(mnemonic).map_err(|_| eyre!("error reading the mnemonic file"))?;
+    // The canonical spelling (lower case, single spaces, NFKD), so a phrase
+    // typed with other case or spacing restores the same account and the same
+    // post-quantum key as the QoreChain wallets.
+    let mnemonic_content = ibc_relayer::keyring::pqc::canonical_mnemonic(&mnemonic_content);
 
     let key_pair = match config {
         ChainConfig::CosmosSdk(config) => {

@@ -17,7 +17,7 @@ description  = """
 
 [dependencies]
 bech32  = { workspace = true }
-fips204 = { version = "=0.4.6", default-features = false, features = ["default-rng", "ml-dsa-87"] }
+fips204 = { version = "=0.5.1", default-features = false, features = ["default-rng", "ml-dsa-87"] }
 prost   = { workspace = true, features = ["derive", "std"] }
 sha3    = { version = "0.10" }
 zeroize = { version = "1.8" }
